@@ -10,19 +10,93 @@
 #define SERVER_BUFF_SIZE 1024
 
 
-int main(void){
-    const char *target = "challenge01.root-me.org";
-    const char *port = "52002";
+int cut(const char *e, char **s1, char **s2) {
+
+    if (e == NULL || s1 == NULL || s2 == NULL){
+        return -1;
+    }
+
+    const char *p_end = strchr(e,'\0');
+    const char *p_mid = strchr(e,':');
+    if (p_mid == NULL) {
+        int h_len = strlen(e);
+
+        char *host = malloc(sizeof(char)*h_len+1);
+        if (host == NULL) {
+            return -1;
+        }
+       
+        for (int i = 0; i<h_len; i++) {
+            host[i] = e[i];
+        } 
+        host[h_len] = '\0';
+        
+        *s1 = host;
+        *s2 = NULL;
+        return 0;
+    } 
+
+    int h_len = p_mid-e;
+    int p_len = p_end-(p_mid+1);
+    char *host = malloc(sizeof(char)*(h_len+1));
+    if (host == NULL) {
+        return -1;
+    }
+               
+    char *port = malloc(sizeof(char)*(p_len+1));
+     if (port == NULL) {
+        free(host);
+        return -1;
+    }
+    
+    for (int i = 0; i<h_len; i++) {
+        host[i] = e[i];
+    } 
+    host[h_len] = '\0';
+
+    for (int i = 0; i<p_len; i++) {
+        port[i] = e[h_len+1+i];
+    } 
+    port[p_len] = '\0';
+
+    *s1 = host;
+    *s2 = port;
+    return 0;
+}
+
+int main(int argc, char *argv[]){
+    char *host = NULL;
+    char *port = NULL;
+    
     struct addrinfo *result = NULL; 
     struct addrinfo *rp = NULL;
     int socketfd;
+    
+    int pos = 0;
+    char *help = "Syntax : \n\t./isock -t example.com:80 ./script1 ./script2 ...\n";
+
+    for (int i = 1; i<argc; i++) {
+        if (strcmp(argv[i], "-t") == 0 && i+1 < argc) {
+            pos = i;
+        }
+    }
+
+    if (pos == 0) {
+        printf("%s\n", help);
+        return EXIT_FAILURE;
+    }
+
+    int err = cut(argv[pos+1], &host, &port);
+    if (err == -1) {
+        return EXIT_FAILURE;
+    }
     
     struct addrinfo hints;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;       // IPv4
     hints.ai_socktype = SOCK_STREAM; // TCP
 
-    int ret = getaddrinfo(target, port, &hints, &result);
+    int ret = getaddrinfo(host, port, &hints, &result);
     if (ret != 0) {
         fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(ret));
         exit(EXIT_FAILURE);
@@ -127,7 +201,8 @@ int main(void){
 
 
     close(socketfd);
-    close(pipe_in[1]);
     close(pipe_out[0]);
+    free(host);
+    free(port);
     return EXIT_SUCCESS;
 }
