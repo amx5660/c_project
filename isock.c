@@ -10,6 +10,8 @@
 #define CLIENT_BUFF_SIZE 1024
 #define SERVER_BUFF_SIZE 1024
 
+typedef int my_pipe_t[2];
+
 static void close_fd(int *fd) {
     if (fd != NULL && *fd >= 0) {
         close(*fd);
@@ -95,6 +97,20 @@ int main(int argc, char *argv[]){
         return status;
     }
 
+        if (pos == 0) {
+        printf("%s", help);
+        return EXIT_FAILURE;
+    }
+    int n_script = argc-3;
+    int j = 0;
+    char *script_tab[n_script];
+    for (int i = 1; i<argc; i++){
+        if (i != pos && i != pos+1) {
+            script_tab[j] = argv[i];
+            j++;
+        }
+    }
+
     int err = cut(argv[pos+1], &host, &port);
     if (err == -1) {
         goto cleanup;
@@ -148,56 +164,73 @@ int main(int argc, char *argv[]){
         goto cleanup;
     }
 
-    int pipe_in[2] = {-1, -1};
-    if (pipe(pipe_in) == -1 ) {
-        perror("isock: pipe in");
+  
+    int n_pipe = n_script+1;
+
+    my_pipe_t *pipe_tab = malloc(sizeof(my_pipe_t)*(size_t)n_pipe);
+    if (pipe_tab == NULL) {
+        perror("isock : malloc");
         goto cleanup;
     }
 
-    int pipe_out[2] = {-1, -1};
-    if (pipe(pipe_out) == -1) {
-        perror("isock: pipe out");
-        goto cleanup;
-    }
-
-    pid_t cpid = fork(); 
-    if (cpid == -1){
-        perror("fork");
-        goto cleanup;
-    } 
-
-    if (cpid == 0){ // Child
-        close_fd(&socketfd);
-        close_fd(&pipe_in[1]);
-        close_fd(&pipe_out[0]);
-
-        if (dup2(pipe_in[0],STDIN_FILENO) == -1 || dup2(pipe_out[1],STDOUT_FILENO) == -1) {
-            perror("dup2");
-            _exit(EXIT_FAILURE);
+    for (int i = 0; i<n_pipe; i++) {
+        pipe_tab[i][0] = -1;
+        pipe_tab[i][1] = -1;
+        if (pipe(pipe_tab[i]) == -1 ) {
+            perror("isock: pipe");
+            goto cleanup;
         }
+    }
 
-        close_fd(&pipe_in[0]);
-        close_fd(&pipe_out[1]);
+    for (int i = 0; i<n_script; i++) {
 
-        execlp("./script", "./script", NULL);
-        perror("execlp");
-        _exit(EXIT_FAILURE);
+        pid_t cpid = fork(); 
+        if (cpid == -1){
+            perror("fork");
+            goto cleanup;
+        } 
 
-    } // End child
+        if (cpid == 0){ // Child
+            close_fd(&socketfd);
 
-    close_fd(&pipe_in[0]);
-    close_fd(&pipe_out[1]);
+            if (dup2(pipe_tab[i][0],STDIN_FILENO) == -1 || dup2(pipe_tab[i+1][1],STDOUT_FILENO) == -1) {
+                perror("dup2");
+                _exit(EXIT_FAILURE);
+            }
 
-    ssize_t nwrite = write(pipe_in[1], serv_resp, (size_t)n);
+            for (int i = 0; i<n_pipe; i++){
+                close_fd(&pipe_tab[i][0]);
+                close_fd(&pipe_tab[i][1]);
+            }
+
+            execlp(script_tab[i], script_tab[i], NULL);
+            perror("execlp");
+            _exit(EXIT_FAILURE);
+
+        } // End child
+    }
+
+    for (int i = 0; i<n_pipe; i++){
+        if (i == 0) {
+            close_fd(&pipe_tab[i][0]);
+        } else if (i == n_pipe-1) {
+            close_fd(&pipe_tab[i][1]);
+        } else {
+            close_fd(&pipe_tab[i][0]);
+            close_fd(&pipe_tab[i][1]);
+        }
+    }
+
+    ssize_t nwrite = write(pipe_tab[0][1], serv_resp, (size_t)n);
     if (nwrite < 0) {
         perror("write");
         goto cleanup;
     } 
 
-    close_fd(&pipe_in[1]); // stopping child to read 
+    close_fd(&pipe_tab[0][1]); // stopping child to read 
     char client_resp[CLIENT_BUFF_SIZE];
     
-    ssize_t nread = read(pipe_out[0], client_resp, sizeof(client_resp));
+    ssize_t nread = read(pipe_tab[n_pipe-1][0], client_resp, sizeof(client_resp));
     if (nread < 0){
         perror("isock: read");
         goto cleanup;
@@ -230,10 +263,11 @@ int main(int argc, char *argv[]){
     status = EXIT_SUCCESS;
     cleanup:
         close_fd(&socketfd);
-        close_fd(&pipe_in[0]);
-        close_fd(&pipe_in[1]);
-        close_fd(&pipe_out[0]);
-        close_fd(&pipe_out[1]);
+
+        for (int i = 0; i<n_pipe; i++){
+            close_fd(&pipe_tab[i][0]);
+            close_fd(&pipe_tab[i][1]);
+        }
 
         free(host);
         free(port);
