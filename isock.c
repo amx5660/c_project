@@ -6,6 +6,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/wait.h>
 
 #define CLIENT_BUFF_SIZE 1024
 #define SERVER_BUFF_SIZE 1024
@@ -74,17 +75,26 @@ static int cut(const char *e, char **s1, char **s2) {
 }
 
 int main(int argc, char *argv[]){
+    int status = EXIT_FAILURE;
+    int last_errno = 0;
+
     char *host = NULL;
     char *port = NULL;
-    int last_errno = 0;
-    
+   
     struct addrinfo *result = NULL; 
     struct addrinfo *rp = NULL;
+    my_pipe_t *pipe_tab = NULL;
+    pid_t *cpid_tab = NULL;
     int socketfd = -1;
     
     int pos = 0;
-    int status = EXIT_FAILURE;
+    int j = 0;
+    int n_script = argc-3;
+    int n_pipe = n_script+1;
+  
+    char *script_tab[n_script];
     char *help = "Syntax : \n\t./isock -t example.com:80 ./script1 ./script2 ...\n";
+
 
     for (int i = 1; i<argc; i++) {
         if (strcmp(argv[i], "-t") == 0 && i+1 < argc) {
@@ -97,13 +107,6 @@ int main(int argc, char *argv[]){
         return status;
     }
 
-        if (pos == 0) {
-        printf("%s", help);
-        return EXIT_FAILURE;
-    }
-    int n_script = argc-3;
-    int j = 0;
-    char *script_tab[n_script];
     for (int i = 1; i<argc; i++){
         if (i != pos && i != pos+1) {
             script_tab[j] = argv[i];
@@ -164,10 +167,7 @@ int main(int argc, char *argv[]){
         goto cleanup;
     }
 
-  
-    int n_pipe = n_script+1;
-
-    my_pipe_t *pipe_tab = malloc(sizeof(my_pipe_t)*(size_t)n_pipe);
+    pipe_tab = malloc(sizeof(my_pipe_t)*(size_t)n_pipe);
     if (pipe_tab == NULL) {
         perror("isock : malloc");
         goto cleanup;
@@ -180,6 +180,12 @@ int main(int argc, char *argv[]){
             perror("isock: pipe");
             goto cleanup;
         }
+    }
+
+    cpid_tab = calloc((size_t)n_script, sizeof(pid_t));
+    if (cpid_tab == NULL) {
+        perror("isock: calloc");
+        goto cleanup;
     }
 
     for (int i = 0; i<n_script; i++) {
@@ -208,6 +214,8 @@ int main(int argc, char *argv[]){
             _exit(EXIT_FAILURE);
 
         } // End child
+
+        cpid_tab[i] = cpid;
     }
 
     for (int i = 0; i<n_pipe; i++){
@@ -264,11 +272,27 @@ int main(int argc, char *argv[]){
     cleanup:
         close_fd(&socketfd);
 
-        for (int i = 0; i<n_pipe; i++){
-            close_fd(&pipe_tab[i][0]);
-            close_fd(&pipe_tab[i][1]);
+        if (pipe_tab != NULL) {
+            for (int i = 0; i<n_pipe; i++){
+                close_fd(&pipe_tab[i][0]);
+                close_fd(&pipe_tab[i][1]);
+            }
         }
-
+        
+        if (cpid_tab != NULL) {
+            for (int i = 0; i<n_script; i++) {
+                if (cpid_tab[i] <= 0) { // skip in case of -1 ADD 0 because of calloc
+                    continue;
+                }
+                pid_t werr = waitpid(cpid_tab[i], NULL, 0);
+                if (werr == -1) {
+                    perror("isock : waitpid");
+                }
+            }
+        }
+       
+        free(pipe_tab);
+        free(cpid_tab);
         free(host);
         free(port);
 
