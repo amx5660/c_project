@@ -144,19 +144,19 @@ int main(int argc, char *argv[]){
         fprintf(stderr, "isock: connection closed by peer during handshake\n");
         goto cleanup;
     } else {
-        perror("Error recv < 0");
+        perror("isock: recv");
         goto cleanup;
     }
 
     int pipe_in[2] = {-1, -1};
     if (pipe(pipe_in) == -1 ) {
-        perror("pipe in");
+        perror("isock: pipe in");
         goto cleanup;
     }
 
     int pipe_out[2] = {-1, -1};
     if (pipe(pipe_out) == -1) {
-        perror("pipe out");
+        perror("isock: pipe out");
         goto cleanup;
     }
 
@@ -199,13 +199,17 @@ int main(int argc, char *argv[]){
     
     ssize_t nread = read(pipe_out[0], client_resp, sizeof(client_resp));
     if (nread < 0){
-        perror("read");
+        perror("isock: read");
+        goto cleanup;
+    }
+    if (nread == 0) {
+        fprintf(stderr, "isock: script produced no output\n");
         goto cleanup;
     }
 
     ssize_t nsent = send(socketfd, client_resp, sizeof(client_resp), 0);
     if (nsent < 0) {
-        perror("send");
+        perror("isock: send");
         goto cleanup;
     }
 
@@ -214,6 +218,12 @@ int main(int argc, char *argv[]){
     if (n2 > 0) {
         buf[n2] = '\0';
         printf("%s\n", buf);
+    } else if (n2 == 0) {
+        fprintf(stderr, "isock: connection closed by peer before final response\n");
+        goto cleanup;
+    } else {
+        perror("isock: recv");
+        goto cleanup;
     }
 
 
