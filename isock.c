@@ -167,18 +167,6 @@ int main(int argc, char *argv[]){
         goto cleanup;
     }
 
-    char serv_resp[SERVER_BUFF_SIZE];
-    ssize_t n = recv(socketfd, serv_resp, sizeof(serv_resp) - 1, 0);
-    if (n > 0 && (size_t)n < sizeof(serv_resp)) { //&& (size_t)n < sizeof(serv_resp) for safety
-        serv_resp[n] = '\0';
-        printf("\n%s\n\n",serv_resp);
-    } else if (n == 0) {
-        fprintf(stderr, "isock: connection closed by peer during handshake\n");
-        goto cleanup;
-    } else {
-        perror("isock: recv");
-        goto cleanup;
-    }
 
     int n_pipe = n_script+1;
     pipe_tab = malloc(sizeof(my_pipe_t)*(size_t)n_pipe);
@@ -241,6 +229,20 @@ int main(int argc, char *argv[]){
             close_fd(&pipe_tab[i][0]);
             close_fd(&pipe_tab[i][1]);
         }
+    }
+
+
+    char serv_resp[SERVER_BUFF_SIZE];
+    ssize_t n = recv(socketfd, serv_resp, sizeof(serv_resp) - 1, 0);
+    if (n > 0 && (size_t)n < sizeof(serv_resp)) { //&& (size_t)n < sizeof(serv_resp) for safety
+        serv_resp[n] = '\0';
+        printf("\n%s\n\n",serv_resp);
+    } else if (n == 0) {
+        fprintf(stderr, "isock: connection closed by peer during handshake\n");
+        goto cleanup;
+    } else {
+        perror("isock: recv");
+        goto cleanup;
     }
 
     ssize_t nwrite = write(pipe_tab[0][1], serv_resp, (size_t)n);
