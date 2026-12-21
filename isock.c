@@ -75,38 +75,51 @@ static int cut(const char *e, char **s1, char **s2) {
 }
 
 int main(int argc, char *argv[]){
+
+    char *help = "Syntax : \n\t./isock -t example.com:80 ./script1 ./script2 ...\n";
     int status = EXIT_FAILURE;
+    if (argc < 4) {
+        fprintf(stderr, "%s\n", help);
+        return status;
+    }
+    
     int last_errno = 0;
 
     char *host = NULL;
     char *port = NULL;
+
+    my_pipe_t *pipe_tab = NULL;
+    pid_t *cpid_tab = NULL;
+    char **script_tab = NULL;
    
     struct addrinfo *result = NULL; 
     struct addrinfo *rp = NULL;
-    my_pipe_t *pipe_tab = NULL;
-    pid_t *cpid_tab = NULL;
     int socketfd = -1;
-    
-    int pos = 0;
-    int j = 0;
-    int n_script = argc-3;
-    int n_pipe = n_script+1;
   
-    char *script_tab[n_script];
-    char *help = "Syntax : \n\t./isock -t example.com:80 ./script1 ./script2 ...\n";
 
-
+    int pos = 0;
+    int occ = 0;
     for (int i = 1; i<argc; i++) {
-        if (strcmp(argv[i], "-t") == 0 && i+1 < argc) {
+        if (strcmp(argv[i], "-t") == 0) {
+            occ++;
             pos = i;
         }
     }
 
-    if (pos == 0) {
+    
+    if (occ != 1 || pos == argc-1) {
         fprintf(stderr, "%s\n", help);
         return status;
     }
 
+    int n_script = argc-3;
+    script_tab = malloc(sizeof(char*)*(size_t)n_script);
+    if (script_tab == NULL) {
+        perror("isock: malloc");
+        goto cleanup;
+    }
+
+    int j = 0;
     for (int i = 1; i<argc; i++){
         if (i != pos && i != pos+1) {
             script_tab[j] = argv[i];
@@ -167,6 +180,7 @@ int main(int argc, char *argv[]){
         goto cleanup;
     }
 
+    int n_pipe = n_script+1;
     pipe_tab = malloc(sizeof(my_pipe_t)*(size_t)n_pipe);
     if (pipe_tab == NULL) {
         perror("isock : malloc");
@@ -293,6 +307,7 @@ int main(int argc, char *argv[]){
        
         free(pipe_tab);
         free(cpid_tab);
+        free(script_tab);
         free(host);
         free(port);
 
